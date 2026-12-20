@@ -114,7 +114,7 @@ else if(a==="gps"){getPos(function(la,lo){var c=cust(d.customer_id);if(c){var t=
 else if(a==="sort")getPos(doSort,function(){doSort(null)});
 else if(a==="gm")gmaps();else if(a==="voice")voiceToggle();else if(a==="mute"){mute=!mute;toast(mute?"Muted":"Voice on");render()}
 else if(a==="sync")sync();else if(a==="theme"){S.theme=S.theme==="light"?"dark":"light";commit()}
-else if(a==="add")addStop();
+else if(a==="add")addStop();else if(a==="imp")importPick();else if(a==="rst")resetAI();
 else if(a==="carry"){var n=0,td=S.day||tdy();S.deliveries.forEach(function(x){if(x.date<td&&x.load_status!=="delivered"){x.date=td;x.load_status="not_loaded";n++}});S.deliveries.forEach(function(x){if(x.customer_id){x.manual=null;applyPin(x)}});renum(sorted());q("carry","all");commit();toast(n+" stops moved to this day")}
 else if(a==="ca")custForm();else if(a==="ce")custForm(id);
 else if(a==="fh"||a==="fw")getPos(function(la,lo){fp[a==="fh"?"home":"work"]=[la,lo];toast("Pin captured. Tap Save.")},function(){toast("Turn on GPS and allow location")});
@@ -124,6 +124,30 @@ function addStop(){var n=prompt("Customer name");if(!n)return;var ad=prompt("Add
 var c=S.customers.filter(function(x){return x.name.toLowerCase()===n.toLowerCase()})[0];
 var d={id:"d"+Date.now(),date:S.day||tdy(),customer_id:c?c.id:null,raw_name:n,raw_address:ad,area:ad.split(",").pop().trim()||"Other",parcel_count:pc,load_status:"not_loaded",active_pin_type:"home",active_lat:null,active_lng:null,route_order:dayList().length+1,delivered_at:null};
 if(c)applyPin(d);S.deliveries.push(d);q("add",d.id);commit();toast(c?"Matched saved customer":"Added without pin, use Save GPS")}
+/* AI import */
+function resetAI(){if(confirm("Reset AI setup (API URL and app code)?")){try{localStorage.removeItem("rr_api");localStorage.removeItem("rr_code")}catch(e){}toast("AI setup reset")}}
+function aiCfg(){var u="",c="";try{u=localStorage.getItem("rr_api")||"";c=localStorage.getItem("rr_code")||""}catch(e){}
+if(!u){u=(prompt("API URL (https://....vercel.app/api/parse)","")||"").trim();if(!u)return null;if(u.indexOf("https://")!==0){toast("URL must start with https://");return null}}
+if(!c){c=(prompt("App code","")||"").trim();if(!c)return null}
+try{localStorage.setItem("rr_api",u);localStorage.setItem("rr_code",c)}catch(e){}return{u:u,c:c}}
+function importPick(){if(!navigator.onLine){toast("Internet needed for Import");return}var cfg=aiCfg();if(!cfg)return;var i=document.createElement("input");i.type="file";i.accept="image/*";i.onchange=function(){var f=i.files&&i.files[0];if(f)importRun(f,cfg)};i.click()}
+function shrinkImg(file,cb){var r=new FileReader();r.onload=function(){var im=new Image();im.onload=function(){var k=Math.min(1,1400/Math.max(im.width,im.height)),cv=document.createElement("canvas");cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);cb(cv.toDataURL("image/jpeg",0.8).split(",")[1])};im.onerror=function(){toast("Cannot read this image")};im.src=r.result};r.onerror=function(){toast("Cannot read this file")};r.readAsDataURL(file)}
+function importRun(file,cfg){toast("Reading image...");shrinkImg(file,function(b64){
+fetch(cfg.u,{method:"POST",headers:{"content-type":"application/json","x-app-code":cfg.c},body:JSON.stringify({image:b64,media_type:"image/jpeg"})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,st:r.status,j:j}})}).then(function(x){
+if(x.st===401){try{localStorage.removeItem("rr_code")}catch(e){}toast("Wrong app code. Tap Import again");return}
+if(!x.ok){toast("Error: "+String((x.j&&x.j.error)||x.st).slice(0,60));return}
+var L=(x.j&&x.j.stops)||[];if(!L.length){toast("No stops found");return}
+showReview(L.map(function(o){o=o||{};var p=parseInt(o.parcels||o.parcel_count||o.count||o.qty||1,10);return{n:String(o.name||o.recipient||o.customer||o.customer_name||o.raw_name||"").trim(),a:String(o.address||o.raw_address||o.addr||o.area||"").trim(),p:p>0?p:1}}))
+}).catch(function(){toast("No connection to the server")})})}
+function addOne(n,ad,pc){var c=S.customers.filter(function(x){return x.name.toLowerCase()===n.toLowerCase()})[0];
+var d={id:"d"+Date.now()+Math.floor(Math.random()*1000),date:S.day||tdy(),customer_id:c?c.id:null,raw_name:n,raw_address:ad,area:ad.split(",").pop().trim()||"Other",parcel_count:pc,load_status:"not_loaded",active_pin_type:"home",active_lat:null,active_lng:null,route_order:dayList().length+1,delivered_at:null};
+if(c)applyPin(d);S.deliveries.push(d);q("add",d.id);return !!c}
+function showReview(list){closeForm();var m=document.createElement("div");m.className="md";m.id="md";
+var h='<div class="card" style="max-width:480px;margin:auto;width:100%"><p class="nm">Review '+list.length+' stops</p>';
+list.forEach(function(s,i){h+='<div style="border-top:1px solid var(--bd);padding:8px 0"><label class="tg"><input type="checkbox" class="ik" data-i="'+i+'" checked> Add</label><input class="s in" data-i="'+i+'" value="'+esc(s.n)+'" placeholder="Name"><input class="s ia" data-i="'+i+'" value="'+esc(s.a)+'" placeholder="Address or area"><input class="s ip" data-i="'+i+'" type="number" min="1" value="'+s.p+'"></div>'});
+h+='<div class="two"><button class="btn" id="ixc">Cancel</button><button class="btn or" id="ixa">Add selected</button></div></div>';
+m.innerHTML=h;document.body.appendChild(m);$("#ixc").onclick=closeForm;
+$("#ixa").onclick=function(){var n=0,mt=0;[].slice.call(document.querySelectorAll(".ik")).forEach(function(k){if(!k.checked)return;var i=k.getAttribute("data-i"),nm=document.querySelector(".in[data-i='"+i+"']").value.trim(),ad=document.querySelector(".ia[data-i='"+i+"']").value.trim(),pc=parseInt(document.querySelector(".ip[data-i='"+i+"']").value,10)||1;if(!nm)return;if(addOne(nm,ad,pc))mt++;n++});closeForm();commit();toast("Added "+n+" stops, "+mt+" matched saved customers")}}
 var fp={};
 function custForm(id){var c=id?cust(id):null,DN=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];fp={id:id,home:null,work:null};var m=document.createElement("div");m.className="md";m.id="md";
 m.innerHTML='<div class="card" style="max-width:480px;margin:auto;width:100%"><p class="nm">'+(c?"Edit":"New")+' customer</p><input class="s" id="fn" placeholder="Name" value="'+esc(c?c.name:"")+'"><select class="s" id="fr">'+["Home","Teacher","Student","Office","Shop"].map(function(r){return"<option"+(c&&c.role_tag===r?" selected":"")+">"+r+"</option>"}).join("")+'</select><input class="s" id="fha" placeholder="Home area" value="'+esc(c?c.home_area:"")+'"><input class="s" id="fwa" placeholder="Work area (optional)" value="'+esc(c?c.work_area:"")+'"><div class="lbl">WORK DAYS</div><div class="tags">'+DN.map(function(n,i){return'<label class="tg"><input type="checkbox" class="wd" value="'+i+'"'+(c&&c.work_days.indexOf(i)>-1?" checked":"")+"> "+n+"</label>"}).join("")+'</div><input class="s" id="fno" placeholder="Delivery notes" value="'+esc(c?c.delivery_notes:"")+'"><div class="two"><button class="btn gl" data-act="fh">⌖ GPS as Home</button><button class="btn gl" data-act="fw">⌖ GPS as Work</button></div><div class="two"><button class="btn or" data-act="fs">Save</button><button class="btn" data-act="fx">Cancel</button></div>'+(c?'<button class="btn" style="width:100%;color:#f87171" data-act="fd">Delete customer</button>':"")+"</div>";
@@ -140,7 +164,7 @@ var pills='<button class="pill'+(area==="All"?" on":"")+'" data-a="All">All area
 var vis=sorted().filter(function(d){return area==="All"||d.area===area});
 var h='<div class="acts" style="margin-top:0"><input class="s" type="date" id="dd" value="'+(S.day||tdy())+'" style="margin:0;flex:1"><button class="btn sm" data-act="carry">Carry over</button></div><div style="display:flex;justify-content:space-between"><span class="lbl">AREA LOAD</span><span class="h" style="color:var(--gr);font-size:20px">LOADED '+ld+" / "+all.length+'</span></div><div class="bar"><i style="width:'+(all.length?ld/all.length*100:0)+'%"></i></div><div class="pills">'+pills+"</div>";
 h+='<div class="acts"><button class="btn or" data-act="sort">⚡ Auto-sort GPS</button><button class="btn" data-act="gm">➤ Google Maps</button></div><div class="acts"><button class="btn'+(watch!=null?" on":"")+'" data-act="voice">🎙 Voice mode '+(watch!=null?"ON":"OFF")+'</button><button class="btn sm" data-act="mute">'+(mute?"🔇 Muted":"🔊 Mute")+"</button></div>";
-h+='<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 10px"><div><div class="lbl">TODAY’S STOPS</div><div class="lbl" style="letter-spacing:.1em">'+vis.length+' STOPS</div></div><button class="chip" data-act="add">＋ Add stop</button></div>';
+h+='<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 10px"><div><div class="lbl">TODAY’S STOPS</div><div class="lbl" style="letter-spacing:.1em">'+vis.length+' STOPS</div></div><div style="display:flex;gap:8px"><button class="chip" data-act="imp">📷 Import</button><button class="chip" data-act="add">＋ Add</button><button class="chip" data-act="rst">⚙</button></div></div>';
 vis.forEach(function(d){var c=cust(d.customer_id),nm=c?c.name:d.raw_name,ex=c&&c.pin_confidence==="exact",role=c?c.role_tag+" • "+(d.active_pin_type==="work"?"Work":"Home")+" Route":"No saved customer";
 var L=d.load_status!=="not_loaded",D=d.load_status==="delivered";
 h+='<div class="card'+(D?" done":"")+'"><div class="top"><div class="num">'+d.route_order+'</div><div><p class="nm">'+esc(nm)+'</p><div class="ad">'+esc(d.raw_address)+'</div></div><div class="ud"><button data-act="up" data-id="'+d.id+'">▲</button><button data-act="dn" data-id="'+d.id+'">▼</button></div></div>';
